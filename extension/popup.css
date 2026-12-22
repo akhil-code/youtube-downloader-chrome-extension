@@ -1,0 +1,40 @@
+:root {
+  --bg: #ffffff; --fg: #1a1a1a; --muted: #666; --border: #d6d6d6;
+  --field: #f6f6f6; --accent: #cc0000; --accent-fg: #fff; --err: #b00020;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1f1f1f; --fg: #eee; --muted: #a0a0a0; --border: #3a3a3a;
+          --field: #2a2a2a; --accent: #e53935; --err: #ff6b6b; }
+}
+* { box-sizing: border-box; }
+body { width: 400px; margin: 0; padding: 14px; font: 13px/1.4 -apple-system, system-ui, sans-serif;
+       background: var(--bg); color: var(--fg); }
+h1 { font-size: 15px; margin: 0 0 10px; }
+section { margin-bottom: 12px; }
+#urlRow { display: flex; gap: 6px; }
+#urlRow input { flex: 1; }
+input, select, button { font: inherit; color: inherit; }
+input, select { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+                background: var(--field); }
+label { display: block; margin-bottom: 8px; font-weight: 600; }
+label select, label input { margin-top: 3px; font-weight: 400; }
+button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--field);
+         cursor: pointer; white-space: nowrap; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { width: 100%; background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+                 font-weight: 600; padding: 8px; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; }
+#info { display: flex; gap: 10px; align-items: flex-start; }
+#thumb { width: 120px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; }
+.title { font-weight: 600; overflow-wrap: anywhere; }
+.muted { color: var(--muted); font-size: 12px; }
+.message { padding: 8px; border-radius: 6px; background: var(--field); }
+.message.error, #jobStatus.error { color: var(--err); }
+#estimate { margin-bottom: 8px; }
+.bar { height: 8px; background: var(--field); border: 1px solid var(--border); border-radius: 4px;
+       overflow: hidden; margin: 8px 0 6px; }
+#barFill { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+#barFill.indeterminate { width: 30%; animation: slide 1.2s infinite ease-in-out; }
+@keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+#job .row { margin-top: 10px; }

@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>YT Local Downloader</h1>
+  </header>
+
+  <section id="urlRow">
+    <input id="url" type="text" placeholder="YouTube video URL" spellcheck="false">
+    <button id="fetchBtn">Get formats</button>
+  </section>
+
+  <p id="message" class="message" hidden></p>
+
+  <section id="info" hidden>
+    <img id="thumb" alt="">
+    <div>
+      <div id="title" class="title"></div>
+      <div id="meta" class="muted"></div>
+    </div>
+  </section>
+
+  <section id="options" hidden>
+    <label>Video
+      <select id="videoSel"></select>
+    </label>
+    <label>Audio
+      <select id="audioSel"></select>
+    </label>
+    <div class="row">
+      <label id="containerWrap">Container
+        <select id="containerSel">
+          <option value="mp4">mp4</option>
+          <option value="mkv">mkv</option>
+          <option value="webm">webm</option>
+          <option value="mov">mov</option>
+          <option value="">original</option>
+        </select>
+      </label>
+      <label id="convertWrap" hidden>Audio file
+        <select id="convertSel">
+          <option value="">original</option>
+          <option value="mp3">mp3</option>
+          <option value="m4a">m4a</option>
+          <option value="opus">opus</option>
+          <option value="wav">wav</option>
+          <option value="flac">flac</option>
+        </select>
+      </label>
+    </div>
+    <label>Save to folder
+      <input id="outDir" type="text" spellcheck="false">
+    </label>
+    <div id="estimate" class="muted"></div>
+    <button id="downloadBtn" class="primary">Download</button>
+  </section>
+
+  <section id="job" hidden>
+    <div id="jobTitle" class="title"></div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="jobStatus" class="muted"></div>
+    <div class="row">
+      <button id="cancelBtn">Cancel</button>
+      <button id="revealBtn" hidden>Show in Finder</button>
+      <button id="clearBtn" hidden>New download</button>
+    </div>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
