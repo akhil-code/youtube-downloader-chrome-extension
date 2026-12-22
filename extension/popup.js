@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 
-let current = null; // last formats response
-let currentUrl = "";
+let current = null; // last formats response, with the URL it belongs to
+let fetchCount = 0; // tells the newest request apart from older ones still in flight
 
 const fmtSize = (b) => {
   if (!b) return "";
@@ -24,13 +24,6 @@ function showMessage(text, isError = false) {
   el.hidden = !text;
   el.textContent = text || "";
   el.classList.toggle("error", isError);
-}
-
-function isYouTube(url) {
-  try {
-    const h = new URL(url).hostname.replace(/^(www|m|music)\./, "");
-    return h === "youtube.com" || h === "youtu.be";
-  } catch { return false; }
 }
 
 function videoLabel(f) {
@@ -60,60 +53,90 @@ function fillSelect(sel, items, labelFn, noneLabel) {
   add("", noneLabel);
 }
 
-function updateOptionVisibility() {
+function selectedFormats() {
+  return {
+    vf: current?.video.find((f) => f.id === $("videoSel").value),
+    af: current?.audio.find((f) => f.id === $("audioSel").value),
+  };
+}
+
+// Turn off containers that can't hold the chosen streams, and move off one that was selected.
+function updateContainers({ vf, af }) {
+  const sel = $("containerSel");
+  const acodec = vf && vf.acodec !== "none" ? vf.acodec : af?.acodec;
+  for (const o of sel.options) {
+    const fits = YT.containerFits(o.value, vf?.vcodec, acodec);
+    o.disabled = !fits;
+    o.textContent = (o.value || "original") + (fits ? "" : " (doesn't fit these streams)");
+  }
+  if (sel.selectedOptions[0]?.disabled) sel.value = "mp4";
+}
+
+function updateOptions() {
   const v = $("videoSel").value, a = $("audioSel").value;
   $("containerWrap").hidden = !v;
   $("convertWrap").hidden = !(a && !v);
   $("downloadBtn").disabled = !v && !a;
 
-  const pick = (list, id) => list.find((f) => f.id === id);
-  const vf = current && pick(current.video, v), af = current && pick(current.audio, a);
-  const total = (vf?.size || 0) + (af?.size || 0);
-  let note = total ? `Estimated size: ${fmtSize(total)}` : "";
-  if (vf && vf.acodec !== "none" && a) note += (note ? " · " : "") + "This video format already includes audio.";
-  if (!v && !a) note = "Pick at least one stream.";
-  $("estimate").textContent = note;
+  const { vf, af } = selectedFormats();
+  updateContainers({ vf, af });
+  const hasAudio = vf && vf.acodec !== "none";
+  const total = (vf?.size || 0) + (hasAudio ? 0 : af?.size || 0);
+  const notes = [];
+  if (total) notes.push(`Estimated size: ${fmtSize(total)}`);
+  if (hasAudio && a) notes.push("This video format already includes audio, so the audio choice is ignored.");
+  if (!v && !a) notes.push("Pick at least one stream.");
+  $("estimate").textContent = notes.join(" · ");
 }
 
 async function fetchFormats() {
   const url = $("url").value.trim();
-  if (!isYouTube(url)) return showMessage("Enter a YouTube video URL.", true);
-  currentUrl = url;
+  if (!YT.videoId(url)) return showMessage("Enter the link of a single YouTube video.", true);
+  const mine = ++fetchCount;
+  current = null;
   $("fetchBtn").disabled = true;
   $("options").hidden = true;
   $("info").hidden = true;
   showMessage("Reading available formats…");
-  const resp = await send({ cmd: "formats", url });
+  const resp = await send({ cmd: "formats", url }).catch((e) => ({ type: "error", message: e.message }));
+  if (mine !== fetchCount) return; // a newer request took over
   $("fetchBtn").disabled = false;
   if (!resp || resp.type === "error") return showMessage(resp?.message || "Failed to read formats.", true);
 
-  current = resp;
-  showMessage("");
-  $("thumb").src = resp.thumbnail || "";
+  current = { ...resp, url };
+  showMessage([resp.warning, resp.signedIn && "This video needs your YouTube sign-in, so your YouTube cookies are used for it."]
+    .filter(Boolean).join(" "));
+  $("thumb").hidden = !resp.thumbnail;
+  if (resp.thumbnail) $("thumb").src = resp.thumbnail;
   $("title").textContent = resp.title || "";
   $("meta").textContent = [resp.channel, fmtTime(resp.duration)].filter(Boolean).join(" · ");
   $("info").hidden = false;
   fillSelect($("videoSel"), resp.video, videoLabel, "None (audio only)");
   fillSelect($("audioSel"), resp.audio, audioLabel, "None (video only)");
   $("options").hidden = false;
-  updateOptionVisibility();
+  updateOptions();
 }
 
 async function download() {
+  if (!current) return;
+  $("downloadBtn").disabled = true;
   const outDir = $("outDir").value.trim() || "~/Downloads";
+  const { vf } = selectedFormats();
   chrome.storage.local.set({ outDir, container: $("containerSel").value, convert: $("convertSel").value });
   const resp = await send({
     cmd: "download",
     opts: {
-      url: currentUrl,
-      title: current?.title,
+      url: current.url,
+      title: current.title,
+      signedIn: !!current.signedIn,
       video: $("videoSel").value,
-      audio: $("audioSel").value,
+      audio: vf && vf.acodec !== "none" ? "" : $("audioSel").value,
       container: $("containerSel").value,
       audioConvert: $("convertSel").value,
       outDir,
     },
-  });
+  }).catch((e) => ({ ok: false, error: e.message }));
+  $("downloadBtn").disabled = false;
   if (!resp?.ok) showMessage(resp?.error || "Could not start download.", true);
 }
 
@@ -121,8 +144,12 @@ function renderJob(job) {
   const active = !!job;
   $("job").hidden = !active;
   $("urlRow").hidden = active;
-  if (active) { $("options").hidden = true; $("info").hidden = true; showMessage(""); }
   if (!active) return;
+  fetchCount++; // drop any formats request still in flight
+  $("fetchBtn").disabled = false;
+  $("options").hidden = true;
+  $("info").hidden = true;
+  showMessage("");
 
   $("jobTitle").textContent = job.title || job.url;
   const fill = $("barFill");
@@ -149,24 +176,27 @@ function renderJob(job) {
   $("cancelBtn").hidden = !running;
   $("revealBtn").hidden = !(job.status === "done" && job.path);
   $("clearBtn").hidden = running;
+  if (!running && !job.seen) send({ cmd: "seen" });
 }
 
 chrome.runtime.onMessage.addListener((msg) => { if (msg.cmd === "jobUpdate") renderJob(msg.job); });
 
 $("fetchBtn").addEventListener("click", fetchFormats);
 $("url").addEventListener("keydown", (e) => { if (e.key === "Enter") fetchFormats(); });
-$("videoSel").addEventListener("change", updateOptionVisibility);
-$("audioSel").addEventListener("change", updateOptionVisibility);
+$("videoSel").addEventListener("change", updateOptions);
+$("audioSel").addEventListener("change", updateOptions);
 $("downloadBtn").addEventListener("click", download);
 $("cancelBtn").addEventListener("click", () => send({ cmd: "cancel" }));
 $("revealBtn").addEventListener("click", async () => {
   const { job } = await send({ cmd: "getJob" });
-  if (job?.path) send({ cmd: "reveal", path: job.path });
+  if (!job?.path) return;
+  const resp = await send({ cmd: "reveal", path: job.path });
+  if (resp?.type === "error") showMessage(resp.message, true);
 });
 $("clearBtn").addEventListener("click", async () => {
   await send({ cmd: "clear" });
   renderJob(null);
-  if (currentUrl) fetchFormats();
+  if (YT.videoId($("url").value.trim())) fetchFormats();
 });
 
 (async function init() {
@@ -175,12 +205,13 @@ $("clearBtn").addEventListener("click", async () => {
   if (saved.container != null) $("containerSel").value = saved.container;
   if (saved.convert != null) $("convertSel").value = saved.convert;
 
-  const { job } = await send({ cmd: "getJob" });
-  if (job) return renderJob(job);
-
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.url && isYouTube(tab.url)) {
-    $("url").value = tab.url;
-    fetchFormats();
-  }
+  const onVideo = !!YT.videoId(tab?.url || "");
+  if (onVideo) $("url").value = tab.url;
+
+  const { job } = await send({ cmd: "getJob" });
+  if (job && !job.seen) return renderJob(job);
+  if (job) await send({ cmd: "clear" }); // its result was already shown last time
+  if (onVideo) fetchFormats();
+  else showMessage("Open a YouTube video, or paste its link above.");
 })();

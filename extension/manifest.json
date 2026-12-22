@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "YT Local Downloader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Download YouTube videos with your choice of video and audio formats, using yt-dlp on this Mac.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt60R9NIfLDY1tnkN0aftXYCxCwkg+jh8uDMNKw+7KCm4zwldUV9KCgBBazqixMOS0B/D6ytCPxZuflL4rC4RDMlyWOAXEqtVqlRj8TZaEoUuQlPxOES3XxDEw8BsQ3dTUY7vOEN80kYTjGTSLuToGm73C/nV3UKPVooBVBqcyAMXmVjL6DqKr0L0XYYADy7DD1fiOsqNsgLmNyQ+HJGqZfyGKP62i+dXUdCy8c42sK4DLfX7Sn9hhbIa5LtqOZoHW/oLfYTlbjMO57U/1Q8Kn3iJA9QuAoTIHf2JQRT7VWyfPsDfJespDFDO4fVRgwB4q9KtmmI7+DxuwlMl4I2A4wIDAQAB",
-  "permissions": ["nativeMessaging", "cookies", "activeTab", "storage"],
+  "permissions": ["nativeMessaging", "cookies", "activeTab", "storage", "notifications"],
   "host_permissions": ["*://*.youtube.com/*"],
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "Download this YouTube video" }
+  "action": { "default_popup": "popup.html", "default_title": "Download this YouTube video",
+              "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } }
 }

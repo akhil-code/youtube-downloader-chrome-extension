@@ -26,3 +26,6 @@ __pycache__/
 *.flac
 *.part
 *.ytdl
+
+# Hidden folder used while a download runs
+.ytdl-work-*/
