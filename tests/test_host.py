@@ -4,6 +4,7 @@ They start the real helper with a stand-in for yt-dlp, so they need no network.
 """
 import json
 import os
+import signal
 import stat
 import struct
 import subprocess
@@ -21,6 +22,8 @@ args = sys.argv[1:]
 mode = os.environ.get("FAKE_MODE", "")
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps(args) + "\n")
+with open(os.environ["FAKE_LOG"] + ".pid", "w") as f:
+    f.write(str(os.getpid()))
 if mode == "signin" and "--cookies" not in args:
     sys.exit("ERROR: [youtube] abcdefghijk: Sign in to confirm your age. Use --cookies for the authentication")
 if "-J" in args:
@@ -34,6 +37,12 @@ open("Vidéo [abcdefghijk].mp4.part", "w").close()
 print("YTDLP_PROGRESS avc1 50 100 NA 10 5", flush=True)
 if mode == "slow":
     time.sleep(30)
+if mode.startswith("403"):
+    with open(os.environ["FAKE_LOG"]) as f:
+        runs = len(f.readlines())
+    if mode == "403always" or runs < 3:
+        print("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+        sys.exit(1)
 if mode == "fail":
     print("ERROR: Postprocessing: Error opening output files: Invalid argument")
     sys.exit(1)
@@ -131,6 +140,21 @@ class HostTest(unittest.TestCase):
         self.assertIn("mkv", reply["message"])
         self.assertEqual(os.listdir(self.out) + os.listdir(self.tmp), [])
 
+    def test_403_is_retried(self):
+        self.assertEqual(self.ask(self.job(), "403twice")["type"], "done")
+        with open(self.log) as f:
+            self.assertEqual(len(f.readlines()), 3)
+
+    def test_403_gives_up_and_can_be_cancelled(self):
+        self.assertIn("403", self.ask(self.job(), "403always")["message"])
+        p = self.start("403always")
+        self.write(p, self.job())
+        while self.read(p)["type"] != "stage":
+            pass
+        self.write(p, {"type": "cancel"})
+        self.assertEqual(self.read(p)["type"], "cancelled")
+        self.assertEqual(os.listdir(self.out) + os.listdir(self.tmp), [])
+
     def test_cancel_leaves_nothing(self):
         p = self.start("slow")
         self.write(p, self.job())
@@ -158,6 +182,8 @@ class HostTest(unittest.TestCase):
         self.read(p)
         p.kill()
         p.wait()
+        with open(self.log + ".pid") as f:
+            os.kill(int(f.read()), signal.SIGKILL)  # nothing else stops the stand-in now
         self.assertEqual((len(os.listdir(self.out)), len(os.listdir(self.tmp))), (1, 1))
         open(os.path.join(self.tmp, "ytdl-cookies-abc_1234.txt"), "w").close()  # left by version 1.0
         self.ask(self.job())

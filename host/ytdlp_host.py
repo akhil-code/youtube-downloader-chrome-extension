@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 ALLOWED_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
@@ -30,6 +31,9 @@ FORMAT_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
 CONTAINERS = {"mp4", "mkv", "webm", "mov"}
 AUDIO_CONVERT = {"mp3", "m4a", "opus", "wav", "flac"}
 FORMATS_TIMEOUT = 180
+# YouTube now and then refuses a stream with a 403. A new run looks up fresh links and usually works.
+RETRIES_ON_403 = 3
+RETRY_DELAY = 2
 
 # For "Best available", only consider streams the container can hold. mp4 and mkv take anything
 # YouTube serves. extension/shared.js has the matching rules for formats picked by hand.
@@ -160,19 +164,28 @@ class Job:
             exe = shutil.which("yt-dlp")
             if not exe:
                 raise HostError("yt-dlp was not found. Run install.sh again.")
-            cmd = [exe, "--ignore-config", "--no-playlist", *args]
+            self._cmd = [exe, "--ignore-config", "--no-playlist", *args]
             if cookies:
                 self.cookie_path = write_cookies(cookies)
-                cmd += ["--cookies", self.cookie_path]
-            # A separate process group lets stop() end ffmpeg together with yt-dlp.
-            self.proc = subprocess.Popen(
-                cmd + ["--", url], cwd=work_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE,
-                encoding="utf-8", errors="replace", start_new_session=True,
-                env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
+                self._cmd += ["--cookies", self.cookie_path]
+            self._cmd += ["--", url]
+            self._stderr = subprocess.STDOUT if merge_stderr else subprocess.PIPE
+            self.launch()
         except BaseException:
             self.cleanup()
             raise
+
+    def launch(self):
+        """Start yt-dlp, or start it again. Returns False if the job was cancelled in the meantime."""
+        with self._lock:
+            if self.cancelled:
+                return False
+            # A separate process group lets stop() end ffmpeg together with yt-dlp.
+            self.proc = subprocess.Popen(
+                self._cmd, cwd=self.work_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=self._stderr, encoding="utf-8", errors="replace", start_new_session=True,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
+            return True
 
     def _signal(self, sig):
         try:
@@ -181,7 +194,8 @@ class Job:
             pass
 
     def stop(self):
-        self.cancelled = True
+        with self._lock:
+            self.cancelled = True
         if self.proc.poll() is None:
             self._signal(signal.SIGTERM)
             try:
@@ -351,11 +365,11 @@ def start_download(msg):
         "--print", "after_move:YTDLP_FILE %(filepath)s",
     ], url, msg.get("cookies"), work_dir, merge_stderr=True)
 
-    def run():
+    def follow():
+        """Pass on yt-dlp's progress until it ends. Returns the file it made and its last lines."""
         made, tail = None, []
-        result = None
-        try:
-            for line in job.proc.stdout:
+        with job.proc.stdout as output:
+            for line in output:
                 line = line.rstrip("\n")
                 if line.startswith("YTDLP_PROGRESS "):
                     send(_parse_progress(line))
@@ -366,7 +380,21 @@ def start_download(msg):
                     made = os.path.join(work_dir, line[len("YTDLP_FILE "):])
                 elif line.strip():
                     tail = (tail + [line])[-20:]
+        return made, tail
+
+    def run():
+        result = None
+        try:
+            made, tail = follow()
             code = job.proc.wait()
+            for _ in range(RETRIES_ON_403):
+                if code == 0 or job.cancelled or "HTTP Error 403" not in _last_error(tail):
+                    break
+                send({"type": "stage", "text": "YouTube refused the download. Trying again…"})
+                time.sleep(RETRY_DELAY)
+                if job.launch():  # finished streams are still in the work folder, so they are kept
+                    made, tail = follow()
+                    code = job.proc.wait()
             if job.cancelled:
                 result = {"type": "cancelled"}
             elif code != 0 or not made:
